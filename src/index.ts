@@ -23,7 +23,7 @@ import {
   ResearchProvider,
   runResearch,
 } from "./research.js";
-import { buildSchedule } from "./schedule.js";
+import { buildSchedule, STUDY_DAYS } from "./schedule.js";
 import {
   addFacts,
   addSources,
@@ -86,7 +86,7 @@ async function safe(fn: () => Promise<ToolResult>): Promise<ToolResult> {
 const INSTRUCTIONS = `Polaris MCP builds evidence-based personal study courses for self-learners from brief to Aurora Slides course.
 
 Workflow:
-1. polaris_guide (topics: "overview", "pipeline", "gates", "sources", "roadmap", "research", "schedule", "export", "tracking", "progress", "today", "aurora", "learner", "rules").
+1. polaris_guide (topics: "overview", "start" (learn any subject from zero, end to end), "pipeline", "gates", "sources", "roadmap", "research", "schedule", "export", "tracking", "progress", "today", "aurora", "learner", "rules").
 2. polaris_profile { action: "get" } to read learner methods, slots, blackouts, and the review engine in force.
 3. polaris_start { subject_dir, brief } to initialize subject brief and polaris folder.
 4. Research & Discovery:
@@ -97,7 +97,7 @@ Workflow:
 5. polaris_fact_add { subject_dir, facts } to record discrete factual claims with locators.
 6. polaris_roadmap_save { subject_dir, roadmap } to validate quality gates and render ROADMAP.md in Vietnamese.
 7. polaris_check { subject_dir } to verify that all quality gates pass.
-8. polaris_schedule { subject_dir, start?, interleave_every? } to deterministically fit module hours into learner slots minus blackouts and P0 deadlines, writing schedule.json and ROADMAP.md section 3.2.
+8. polaris_schedule { subject_dir, start?, interleave_every?, days?, max_weekly_minutes? } to deterministically fit module hours into learner slots (capped at the brief's hoursPerWeek per week) minus blackouts and P0 deadlines, writing schedule.json and ROADMAP.md section 3.2.
 9. polaris_export_course { subject_dir, course_dir? } to write Aurora course.json and lesson outline skeletons in polaris/lessons/<dir>.outline.md (real slide types, quoting code via file+lines, and tracing Python with Mira).
 10. polaris_tasks_sync { subject_dir } to append scheduled lesson and checkpoint tasks to TASKS.md under ## Polaris.
 11. Tracking & Spaced Repetition. One review engine decides who schedules (profile method.reviewEngine; unset = vega when <hub>/.vega/ exists, else fixed):
@@ -571,17 +571,27 @@ async function startMcp(): Promise<void> {
     {
       title: "Schedule course sessions",
       description:
-        "Deterministically fit module study hours into learner weekly slots from start date, skipping blackouts and hub P0 deadlines (day of & day before), inserting interleaved reviews every N weeks. Writes polaris/schedule.json and updates ROADMAP.md weekly table.",
+        "Deterministically fit module study hours into learner weekly slots from start date, capped at the brief's hoursPerWeek (or max_weekly_minutes) and optionally limited to some days, skipping blackouts and hub P0 deadlines (day of & day before), inserting interleaved reviews every N weeks. Writes polaris/schedule.json and updates ROADMAP.md weekly table.",
       inputSchema: {
         subject_dir: z.string().min(1).describe("Subject directory path"),
         start: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "start must be YYYY-MM-DD").optional().describe("Start date (defaults to brief.start)"),
         until: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "until must be YYYY-MM-DD").optional().describe("Latest end date"),
         interleave_every: z.number().int().min(1).default(4).optional().describe("Interleaved review interval in weeks (default: 4)"),
         hub: z.string().optional().describe("Hub path for reading P0 deadlines (defaults to POLARIS_HUB)"),
+        days: z
+          .array(z.enum(STUDY_DAYS))
+          .optional()
+          .describe("Only use profile slots on these days, e.g. [\"Wed\", \"Sat\"], when several subjects share the learner's week"),
+        max_weekly_minutes: z
+          .number()
+          .int()
+          .min(0)
+          .optional()
+          .describe("Weekly budget for this subject in minutes (default: brief.hoursPerWeek * 60; 0 = no cap)"),
       },
       annotations: { destructiveHint: true, idempotentHint: true, openWorldHint: true },
     },
-    async ({ subject_dir, start, until, interleave_every, hub }) =>
+    async ({ subject_dir, start, until, interleave_every, hub, days, max_weekly_minutes }) =>
       safe(async () => {
         const res = await buildSchedule({
           subject_dir,
@@ -589,6 +599,8 @@ async function startMcp(): Promise<void> {
           until,
           interleave_every,
           hub,
+          days,
+          max_weekly_minutes,
         });
         return text(res.summary);
       }),
@@ -757,40 +769,43 @@ async function startMcp(): Promise<void> {
   server.registerPrompt(
     "new_course",
     {
-      title: "Build a personalized course",
-      description: "Guided end-to-end workflow to build an evidence-based course from brief to Aurora Slides course with scheduling and task sync",
+      title: "Learn a subject from zero",
+      description:
+        "End-to-end workflow to learn any subject from zero: deadline and load check, short interview, evidence-based roadmap with quality gates, schedule against the real week, Aurora lessons, Orion labs, Vega reviews and the Sirius daily loop",
       argsSchema: {
         subject: z.string().describe("Course subject name"),
         goal: z.string().optional().describe("Core goal of the learner"),
         hours_per_week: z.string().optional().describe("Target hours per week"),
         sources: z.string().optional().describe("Known primary sources of truth"),
+        level: z.string().optional().describe("Current level, e.g. 'never used it', 'used it', 'can build with it'"),
+        deadline: z.string().optional().describe("Target date YYYY-MM-DD, if any"),
       },
     },
-    ({ subject, goal, hours_per_week, sources }) => ({
+    ({ subject, goal, hours_per_week, sources, level, deadline }) => ({
       messages: [
         {
           role: "user",
           content: {
             type: "text",
             text: [
-              `Build a personal study course for subject: "${subject}"`,
-              `Goal: ${goal ?? "Master the subject thoroughly with evidence-based practice and mental models"}`,
-              `Study time: ${hours_per_week ?? "2-3"} hours per week`,
-              `Sources of truth: ${sources ?? "official video transcripts and notebooks"}`,
+              `Build a personal study course for subject: "${subject}", from the learner's current level to the goal.`,
+              `Goal: ${goal ?? "(ask the learner)"}`,
+              `Current level: ${level ?? "(ask the learner)"}`,
+              `Study time: ${hours_per_week ? `${hours_per_week} hours per week` : "(ask the learner for the real weekly hours)"}`,
+              `Deadline: ${deadline ?? "none given"}`,
+              `Sources of truth: ${sources ?? "local course material first, then researched primary sources"}`,
               "",
-              "Follow the complete Polaris workflow and quality gates:",
-              "1. polaris_guide to review pipeline, quality gates, source policy, schedule, export, and tracking.",
-              "2. polaris_profile { action: 'get' } to inspect learner slots, blackouts, and study methods (theory -> memory anchors -> paper notebook -> practice easy-to-hard; predict-then-run).",
-              "3. polaris_start to initialize polaris/brief.json with measurable outcome checks.",
-              "4. polaris_research / polaris_find to discover literature, specs, and tutorials across keyless providers (openalex, arxiv, semanticscholar, crossref, wikipedia, youtube, github).",
-              "5. polaris_source_add / polaris_capture to register and capture primary materials and open-access PDFs.",
-              "6. polaris_fact_add to extract discrete claims with precise locators (pages [p. N], timestamps [mm:ss]).",
-              "7. polaris_roadmap_save to structure modules (why, outputs, core citing facts, misconceptions, materials with minutes, 3 practice tiers with DoD, 4+ self-check questions with predict, checkpoint) and render ROADMAP.md in Vietnamese.",
-              "8. polaris_check to verify 0 errors.",
-              "9. polaris_schedule to deterministically fit module hours into slots minus blackouts and P0 deadlines, writing schedule.json and updating Section 3.2.",
-              "10. polaris_export_course to generate Aurora course.json and lesson outline skeletons in polaris/lessons/<dir>.outline.md.",
-              "11. polaris_tasks_sync to append scheduled lesson and checkpoint tasks to TASKS.md under ## Polaris.",
-              "12. Build the first lesson deck with Aurora Slides tools according to its outline skeleton (quote code via `code` slide with file+lines and run Python with Mira for a `trace` slide).",
+              "Read polaris_guide { topic: 'start' } and follow it step by step:",
+              "1. sirius_deadlines first; warn about overdue and near deadlines. Check the hub's active subjects and real weekly budget; if the week is full, offer to park a subject, attach this topic as a module, or start later.",
+              "2. Ask only the missing facts above in one round (at most four questions). Read polaris_profile for methods and slots.",
+              "3. polaris_start with measurable outcome checks; search local material first with SmartDrive.",
+              "4. polaris_research, show the shortlist and wait for approval (unless told to go ahead), polaris_source_add, polaris_capture { full: true }.",
+              "5. polaris_fact_add with real locators; quantities need crossCheck or the unverified label.",
+              "6. polaris_roadmap_save (selfCheck levels: remember | explain | predict | apply; no absolute claims), then polaris_check until 0 errors.",
+              "7. polaris_schedule against the real week (it caps each week at hoursPerWeek; pass days when other subjects own some slots), then polaris_tasks_sync, then add the subject to the hub board.",
+              "8. For the first lesson: polaris_export_course, an Aurora deck, an Orion lab for the practice tiers (TODO skeletons only), Mira traces for code.",
+              "9. Explain the review loop (Vega) and the daily loop (Sirius), then tell the learner the first session: date, minutes, first concrete action.",
+              "Never write the learner's solutions; learner-facing text in the learner's language.",
             ].join("\n"),
           },
         },
