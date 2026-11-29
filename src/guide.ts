@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { describeReviewEngine, resolveReviewEngine } from "./engine.js";
 import { PKG_ROOT } from "./util.js";
 
-export const TOPICS = ["overview", "pipeline", "brief", "gates", "sources", "capture", "roadmap", "research", "schedule", "export", "tracking", "progress", "today", "aurora", "learner", "rules"] as const;
+export const TOPICS = ["overview", "start", "pipeline", "brief", "gates", "sources", "capture", "roadmap", "research", "schedule", "export", "tracking", "progress", "today", "aurora", "learner", "rules"] as const;
 export type Topic = (typeof TOPICS)[number];
 
 let sections: Map<string, string> | undefined;

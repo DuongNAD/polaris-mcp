@@ -37,6 +37,21 @@ All projects by DuongNAD:
 - SmartDrive-OS: the post-write hook keeps the learning index fresh; learning search over facts and outlines.
 - Sirius: reads the error log and review steps as study evidence (read-only).
 
+## start
+
+**Learn any subject from zero: the end-to-end playbook.** Use it when the learner says "học X từ số 0", "tạo lộ trình X", "I want to learn X", or pastes a roadmap or post to study. It chains the whole ecosystem; every step names the tool. The MCP prompt `new_course` carries the same steps.
+
+1. **Calendar and load first.** Run `sirius_deadlines { hub }` (Sirius) and warn about overdue items and anything due within 72 hours. In a learning hub, count the active subjects in `ACTIVE_LEARNING.md` (`## Active Projects`, WIP limit 5) and read the real weekly budget. If the week is full, do not add a subject silently: offer to park a stalled one, attach the topic as a module of an existing subject, or start after a named date.
+2. **Short interview (one round, at most four questions):** goal and what "done" looks like, current level, real hours per week and deadline, tools or hardware. Read `polaris_profile` instead of asking about methods and slots.
+3. **Brief.** Search existing local material first (SmartDrive `ssd_search`, never a recursive scan). `polaris_start` with measurable outcome `check`s; set `roadmapPath` so a learner-written ROADMAP.md is never overwritten.
+4. **Sources.** Register local course files first (label `course`), then `polaris_research`; show the shortlist and wait for approval unless the learner said to go ahead. `polaris_source_add`, then `polaris_capture { full: true }`. Full PDF text needs `pdftotext` (poppler) on PATH; without it arXiv captures stay at abstract size, so cite `Abstract` or a section you actually read, never a page you did not see.
+5. **Facts.** `polaris_fact_add` with real locators. A claim with a real quantity needs `crossCheck` or the `unverified` label; reword without the number when the number is not the point.
+6. **Roadmap.** Modules of 3-6 hours whose `depends` form a DAG and whose total fits `hoursPerWeek` x weeks. `selfCheck.level` is one of `remember | explain | predict | apply`. Avoid absolute words (the overclaim gate). A schema error saves nothing: fix it and resend. The renderer adds "Lộ trình" before `title`, so do not repeat it. Finish with `polaris_check` at 0 errors.
+7. **Schedule against the real week.** `polaris_schedule` uses at most the brief's `hoursPerWeek` each week; pass `days` (e.g. `["Wed", "Sat"]`) when other subjects own the remaining slots, or `max_weekly_minutes` to override. Then `polaris_tasks_sync`. In a learning hub, add the subject to `ACTIVE_LEARNING.md` with its exact bullet keys and to `INDEX.md`, or update the parent subject's milestone when the course is a module.
+8. **Per lesson.** `polaris_export_course`, then Aurora (one deck per lesson, `aurora_audit`, `aurora_screenshot`); Orion labs (`orion_new_lab`, TODO skeletons only) for practice with real tests; Mira (`mira_record` -> `mira_build`) for code worth watching run. Non-technical subjects keep the same loop with written or hands-on practice and skip Orion and Mira.
+9. **Memory and the daily loop.** `polaris_lesson_done` and `polaris_errorlog_add` feed the Vega inbox; the learner reviews with `vega_sync` and `vega_session`. Each study day: `sirius_today`, `sirius_start` / `sirius_stop`; Sunday: `sirius_week` and a board refresh.
+10. **Hand over.** Tell the learner where ROADMAP.md is, the first session (date, minutes, first concrete action) and what is not done yet. Never write the learner's solutions.
+
 ## pipeline
 
 The Polaris workflow follows 4 distinct stages:
@@ -208,6 +223,8 @@ When running research (`polaris_research`), Polaris generates a tracked shortlis
 Polaris v0.2b provides deterministic study schedule fitting module hours into learner weekly slots:
 - **Topological Sorting:** Modules are ordered strictly by their prerequisites (`depends`), ensuring foundational concepts precede advanced modules.
 - **Slot Filling:** The learner's weekly study slots (e.g. `[{ day: "Tue", minutes: 30 }, { day: "Sat", minutes: 60 }]`) are filled sequentially from the start date until each module's estimated hours are completed.
+- **Weekly Budget:** A subject uses at most its brief's `hoursPerWeek` each week (the last slot is shortened, never below 15 minutes), so one course does not take the slots other subjects need. `max_weekly_minutes` overrides the budget (`0` removes it).
+- **Day Filter:** `days` (e.g. `["Wed", "Sat"]`) restricts the course to some of the profile's slots when several subjects share one week.
 - **Calendar Protection:**
   - Skips dates defined in profile `blackouts` (`[{ from, to, reason }]`).
   - Skips the day of and the day before every unchecked P0 deadline found in the learning hub's `ACTIVE_LEARNING.md` or `TASKS.md` (`- [ ] [Deadline: YYYY-MM-DD HH:mm] [Priority: P0]`).

@@ -145,7 +145,17 @@ export interface ScheduleOptions {
   until?: string;
   interleave_every?: number;
   hub?: string;
+  /** Only use profile slots on these days (e.g. ["Wed", "Sat"]) so subjects sharing one week do not collide. */
+  days?: StudyDay[];
+  /**
+   * Weekly study budget for this subject in minutes. Defaults to brief.hoursPerWeek * 60, so one subject never
+   * takes every slot of the learner's week. 0 removes the cap.
+   */
+  max_weekly_minutes?: number;
 }
+
+export const STUDY_DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"] as const;
+export type StudyDay = (typeof STUDY_DAYS)[number];
 
 export interface ScheduleResult {
   schedule: Schedule;
@@ -155,7 +165,7 @@ export interface ScheduleResult {
 }
 
 export async function buildSchedule(options: ScheduleOptions): Promise<ScheduleResult> {
-  const { subject_dir, start, until, interleave_every = 4, hub } = options;
+  const { subject_dir, start, until, interleave_every = 4, hub, days, max_weekly_minutes } = options;
   const p = subjectPaths(subject_dir);
 
   const profile = await getProfile(hub);
@@ -197,12 +207,23 @@ export async function buildSchedule(options: ScheduleOptions): Promise<ScheduleR
   });
 
   // 3. Learner Slots
-  const slots = (profile.slots && profile.slots.length > 0)
+  const profileSlots = (profile.slots && profile.slots.length > 0)
     ? profile.slots
     : [
         { day: "Tue" as const, minutes: 30 },
         { day: "Sat" as const, minutes: 60 },
       ];
+  const slots = days && days.length > 0 ? profileSlots.filter((s) => days.includes(s.day)) : profileSlots;
+  if (slots.length === 0) {
+    const have = profileSlots.map((s) => s.day).join(", ");
+    throw new Error(`Cannot schedule: none of the profile slots fall on ${days!.join(", ")} (profile slots: ${have}). Pick days from the profile or update it with polaris_profile.`);
+  }
+
+  // Weekly budget for this subject: explicit option, else the brief's hoursPerWeek, else no cap.
+  const weeklyCap =
+    max_weekly_minutes !== undefined
+      ? max_weekly_minutes > 0 ? max_weekly_minutes : Infinity
+      : brief?.hoursPerWeek && brief.hoursPerWeek > 0 ? Math.round(brief.hoursPerWeek * 60) : Infinity;
 
   // Find Monday of starting week
   const startDate = parseIsoDate(startDateIso);
@@ -261,6 +282,12 @@ export async function buildSchedule(options: ScheduleOptions): Promise<ScheduleR
           continue;
         }
 
+        // Respect the subject's weekly budget (a slot is shortened to what is left, never below 15 minutes)
+        const usedThisWeek = weekObj.sessions.reduce((sum, s) => sum + s.minutes, 0);
+        const leftThisWeek = weeklyCap - usedThisWeek;
+        if (leftThisWeek < 15) continue;
+        const slotMinutes = Math.min(slot.minutes, leftThisWeek);
+
         // Check for interleaved review every N weeks
         const isInterleavedWeek = weekNum > 1 && weekNum % interleave_every === 0;
         const reviewAlreadyDoneForWeek = weekObj.sessions.some((s) => s.module === "Review");
@@ -271,7 +298,7 @@ export async function buildSchedule(options: ScheduleOptions): Promise<ScheduleR
           const reviewSess: ScheduleSession = {
             date: currentDateIso,
             day: dayOfWeekVi(currentDateIso),
-            minutes: slot.minutes,
+            minutes: slotMinutes,
             module: "Review",
             activity: `Ôn xen kẽ ${interleavedReviewCount} (${completedModulesList.join(", ")})`,
             when: reviewWhen,
@@ -281,7 +308,7 @@ export async function buildSchedule(options: ScheduleOptions): Promise<ScheduleR
         }
 
         // Assign module work
-        const sessMinutes = slot.minutes;
+        const sessMinutes = slotMinutes;
         const whenLabel = formatWhenLabel(currentDateIso, startDateIso, weekNum);
 
         const currentCount = moduleSessionCounts.get(currentModule.id) ?? 0;
@@ -471,6 +498,7 @@ export async function buildSchedule(options: ScheduleOptions): Promise<ScheduleR
 
   const lines = [
     `Schedule generated successfully for ${sortedModules.length} module(s) across ${activeWeeks.length} active week(s).`,
+    `Slots used: ${slots.map((s) => `${s.day} ${s.minutes}'`).join(", ")}${days && days.length > 0 ? ` (filtered to ${days.join(", ")})` : ""}; weekly budget: ${Number.isFinite(weeklyCap) ? `${weeklyCap} min` : "none"}.`,
     `Schedule saved to: ${p.scheduleJson}`,
     `ROADMAP.md re-rendered: ${saveRes.renderedPath}`,
     "",

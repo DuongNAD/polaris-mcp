@@ -987,6 +987,9 @@ try {
   ok("guide overview", !r.isError && textOf(r).includes("Available guide topics"), textOf(r).split("\n")[0]);
   r = await call("polaris_guide", { topic: "schedule" });
   ok("guide schedule topic", !r.isError && textOf(r).includes("Topological Sorting:"));
+  r = await call("polaris_guide", { topic: "start" });
+  ok("guide start topic (learn from zero playbook)", !r.isError && textOf(r).includes("Learn any subject from zero") && textOf(r).includes("sirius_deadlines"));
+  ok("guide schedule documents weekly budget and day filter", (await call("polaris_guide", { topic: "schedule" })).content[0].text.includes("Weekly Budget:"));
   r = await call("polaris_guide", { topic: "export" });
   ok("guide export topic", !r.isError && textOf(r).includes("course.json"));
   r = await call("polaris_guide", { topic: "tracking" });
@@ -1393,6 +1396,21 @@ try {
     schedData.lessonWhenMap?.M1 === "Tuần 1 · Thứ Ba 13/10" || schedData.lessonWhenMap?.M1?.includes("Tuần 1 · Thứ Ba"),
     schedData.lessonWhenMap?.M1,
   );
+
+  // Weekly budget and day filter
+  r = await call("polaris_schedule", { subject_dir: SUBJECT_DIR, start: "2026-10-12", hub: TEST_DIR, max_weekly_minutes: 45 });
+  const capped = JSON.parse(readFileSync(schedFile, "utf8"));
+  const weekMinutes = (w) => w.sessions.reduce((n, s) => n + s.minutes, 0);
+  ok("max_weekly_minutes caps every week", !r.isError && capped.weeks.every((w) => weekMinutes(w) <= 45), capped.weeks.map(weekMinutes).join(","));
+  ok("capped schedule takes more weeks", capped.weeks.length > schedData.weeks.length, `${capped.weeks.length} vs ${schedData.weeks.length}`);
+  ok("summary reports the weekly budget", textOf(r).includes("weekly budget: 45 min"));
+  r = await call("polaris_schedule", { subject_dir: SUBJECT_DIR, start: "2026-10-12", hub: TEST_DIR, days: ["Sat"] });
+  const satOnly = JSON.parse(readFileSync(schedFile, "utf8"));
+  ok("days filter keeps only Saturday sessions", !r.isError && satOnly.weeks.every((w) => w.sessions.every((s) => s.day === "Thứ Bảy")));
+  r = await call("polaris_schedule", { subject_dir: SUBJECT_DIR, start: "2026-10-12", hub: TEST_DIR, days: ["Mon"] });
+  ok("days with no matching slot is a clear error", r.isError && textOf(r).includes("none of the profile slots fall on Mon"));
+  // Restore the default schedule for the checks below
+  await call("polaris_schedule", { subject_dir: SUBJECT_DIR, start: "2026-10-12", hub: TEST_DIR });
 
   // Check ROADMAP.md Section 3.2 re-rendered with weekly table
   const updatedRoadmapContent = readFileSync(roadmapMdPath, "utf8");
