@@ -432,7 +432,7 @@ function renderLessonOutline(params: RenderOutlineParams): string {
         );
       } else {
         lines.push(
-          `  - Gợi ý slide: dùng slide \`code\` (hoặc \`split\` kèm \`code\`) với \`file\` và các dòng cốt lõi \`lines\`.`,
+          `  - Gợi ý slide: dùng slide \`code\` (hoặc \`split\` kèm \`code\`) với \`file\` và các dòng cốt lõi \`lines\`. Mira chưa chạy được ngôn ngữ này: slide \`predict\` phải trích chính hàm quyết định kết quả (không chỉ hàm gọi nó) và nêu các đầu vào trong câu hỏi; nếu mỗi đầu vào đi một nhánh khác nhau, thêm ngay sau đó một slide \`code\` có mỗi bước là một đầu vào, tô đúng các dòng nó chạy qua (lấy từ lần chạy thật, ví dụ bản sao của hàm có in ra ở mỗi nhánh).`,
         );
       }
     });
@@ -447,7 +447,7 @@ function renderLessonOutline(params: RenderOutlineParams): string {
   lines.push("2. `statement` / `split` / `definition` / `formula`: Trực giác nền tảng và lý thuyết cốt lõi kèm citation `source`");
   lines.push("3. `palace` / `anchors` / `analogy` / `mnemonic`: Neo trí nhớ (Memory anchors)");
   lines.push("4. `notebook`: Trang vở ghi chép (Notebook 4-8 dòng chép tay)");
-  lines.push("5. `code` (file + lines) theo sau bởi `trace` (Mira): Đọc code thật, xem code chạy từng dòng và dự đoán tại mỗi điểm dừng; chỉ dùng `predict` cho đầu ra không thể trace được");
+  lines.push("5. `code` (file + lines) theo sau bởi `trace` (Mira): Đọc code thật, xem code chạy từng dòng và dự đoán tại mỗi điểm dừng; chỉ dùng `predict` cho đầu ra không thể trace được. Code ngoài Python: `predict` trích chính hàm quyết định kết quả, rồi một slide `code` dò đường đi của từng đầu vào (mỗi bước một đầu vào)");
   lines.push("6. `exercise` (dễ -> khó) / `quiz` (phương án nhiễu từ hiểu lầm) / `cloze`");
   lines.push("7. `palace` với mode \"recall\": Đi bộ hồi tưởng (Recall walk)");
   lines.push("8. `summary`: Tổng kết kiến thức và bài tập tiếp theo");
